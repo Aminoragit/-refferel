@@ -1,0 +1,74 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId (UID)
+    // Fields:
+    //   - uid: string (required)
+    //   - displayName: string (optional)
+    //   - photoURL: string (optional)
+    //   - referralCode: string (required, unique)
+    //   - referredBy: string (optional)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: referrals
+    // Document ID: referralId (auto-generated)
+    // Fields:
+    //   - referrerId: string (required)
+    //   - referredId: string (required)
+    //   - createdAt: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'referralCode', 'createdAt']) &&
+             data.uid is string &&
+             data.referralCode is string &&
+             data.referralCode.size() >= 4 &&
+             data.referralCode.size() <= 20;
+    }
+
+    function isValidReferral(data) {
+      return data.keys().hasAll(['referrerId', 'referredId', 'createdAt']) &&
+             data.referrerId is string &&
+             data.referredId is string;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.email == "wjsxkxk1@gmail.com";
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if (isOwner(userId) && isValidUser(request.resource.data)) || isAdmin();
+      allow update: if (isOwner(userId) && isValidUser(request.resource.data) && 
+                      request.resource.data.uid == resource.data.uid &&
+                      request.resource.data.createdAt == resource.data.createdAt) || isAdmin();
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    match /referrals/{referralId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.referrerId || request.auth.uid == resource.data.referredId);
+      allow create: if isAuthenticated() && request.auth.uid == request.resource.data.referredId && isValidReferral(request.resource.data);
+    }
+  }
+}
